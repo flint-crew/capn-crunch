@@ -11,6 +11,13 @@ from capn_crunch import BaseOptions, add_options_to_parser, create_options_from_
 from capn_crunch.core import BooleanFlagPair, _create_argparse_options
 
 
+@pytest.fixture(autouse=True)
+def _plain_help_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Python 3.14's argparse colours help when FORCE_COLOR is set, as in CI.
+    NO_COLOR takes precedence, so help text compares as plain text."""
+    monkeypatch.setenv("NO_COLOR", "1")
+
+
 class ShipOptions(BaseOptions):
     ship: str = "Black Pearl"
 
