@@ -226,9 +226,21 @@ class KeyValuePairs(Action):
         setattr(namespace, self.dest, pairs)
 
 
-# ``X | None`` gives ``types.UnionType``, but ``Optional[X]`` and ``Literal[...] | None``
-# give ``typing.Union`` (until python 3.14 where these are unified)
-_UNION_TYPES = (UnionType, Union)
+def _is_union(origin: object) -> bool:
+    """
+    Whether the origin of an annotation (from ``typing.get_origin``) is a union.
+
+    ``X | None`` gives ``types.UnionType``, but ``Optional[X]`` and ``Literal[...] | None``
+    give ``typing.Union`` (until python 3.14 where these are unified).
+
+    Args:
+        origin (object): The origin of the annotation.
+
+    Returns:
+        bool: Whether the annotation is a union.
+
+    """
+    return origin is UnionType or origin is Union
 
 
 class BaseOptions(BaseModel):
@@ -368,7 +380,8 @@ def _get_enum_classes(annotation: object) -> list[type[Enum]] | None:
     if isinstance(annotation, type) and issubclass(annotation, Enum):
         return None if issubclass(annotation, Flag) else [annotation]
 
-    if get_origin(annotation) not in (*_UNION_TYPES, list, tuple, set):
+    origin = get_origin(annotation)
+    if not _is_union(origin) and origin not in (list, tuple, set):
         return None
 
     enum_classes: list[type[Enum]] = []
@@ -402,7 +415,7 @@ def _get_literal_choices(annotation: object) -> tuple[Any, ...] | None:
     if origin is Literal:
         return get_args(annotation)
 
-    if origin not in (*_UNION_TYPES, list, tuple, set):
+    if not _is_union(origin) and origin not in (list, tuple, set):
         return None
 
     choices: list[Any] = []
@@ -456,7 +469,7 @@ def _create_choices_options(annotation: object) -> dict[str, Any]:
 
 def _is_optional_bool(annotation: object) -> bool:
     """Whether an annotation is ``bool | None`` (or ``Optional[bool]``)."""
-    return get_origin(annotation) in _UNION_TYPES and set(get_args(annotation)) == {
+    return _is_union(get_origin(annotation)) and set(get_args(annotation)) == {
         bool,
         NoneType,
     }
@@ -466,7 +479,7 @@ def _is_dict(annotation: object) -> bool:
     """Whether an annotation is a ``dict`` (or ``Mapping``), alone or in a union with ``None``."""
     if annotation in (dict, Mapping) or get_origin(annotation) in (dict, Mapping):
         return True
-    if get_origin(annotation) in _UNION_TYPES:
+    if _is_union(get_origin(annotation)):
         args = [arg for arg in get_args(annotation) if arg is not NoneType]
         return len(args) == 1 and _is_dict(args[0])
     return False
@@ -501,7 +514,7 @@ def _iterable_nargs(name: str, field_type: object, field_args: tuple[Any, ...]) 
         nargs = len(field_args)
 
     # Now we handle unions, but do the same check as above
-    elif field_type in _UNION_TYPES and Ellipsis not in field_args:
+    elif _is_union(field_type) and Ellipsis not in field_args:
         for arg in field_args:
             args = get_args(arg)
             if get_origin(arg) is tuple and Ellipsis not in args:
@@ -566,7 +579,7 @@ def _create_argparse_options(
 
     # if field_type is in (list, tuple, set) OR if (list, tuple, set) | Any
     elif field_type in iterable_types or (
-        field_type in _UNION_TYPES and any(get_origin(p) in iterable_types for p in field_args)
+        _is_union(field_type) and any(get_origin(p) in iterable_types for p in field_args)
     ):
         options["nargs"] = _iterable_nargs(name, field_type, field_args)
 
@@ -883,10 +896,6 @@ def _enum_value(value: Any) -> Any:  # noqa: ANN401
     return value.value if isinstance(value, Enum) else value
 
 
-_NEGATIVE_NUMBER = re.compile(r"^-\d+$|^-\d*\.\d+$")
-"""What argparse reads as a negative number rather than a flag"""
-
-
 def _value_to_text(value: Any, name: str) -> str:  # noqa: ANN401
     """
     Give the command line text for a single value given on its own.
@@ -896,7 +905,8 @@ def _value_to_text(value: Any, name: str) -> str:  # noqa: ANN401
 
     """
     text = str(value.value) if isinstance(value, Enum) else str(value)
-    if text.startswith("-") and not _NEGATIVE_NUMBER.match(text):
+    # The same pattern argparse uses to tell a negative number from a flag
+    if text.startswith("-") and not re.match(r"^-\d+$|^-\d*\.\d+$", text):
         msg = f"{text!r} for {name!r} starts with '-', so can not be given on the command line"
         raise ValueError(msg)
     return text
