@@ -18,5 +18,6 @@ pip install capn-crunch
 usage
 fields
 configargparse
+comparison
 api
 ```

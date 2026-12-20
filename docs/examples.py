@@ -5,6 +5,8 @@ from __future__ import annotations
 from enum import IntEnum
 from typing import Literal
 
+from pydantic_settings import BaseSettings, CliPositionalArg, SettingsConfigDict
+
 from capn_crunch import BaseOptions
 
 
@@ -108,3 +110,20 @@ class VoyageOptions(BaseOptions):
     """Depth of each bay, in fathoms"""
     cannons: CannonOptions = CannonOptions()
     """The ship's cannons"""
+
+
+class ImagingSettings(BaseSettings):
+    """The same options as ``ImagingOptions``, with pydantic-settings."""
+
+    model_config = SettingsConfigDict(use_attribute_docstrings=True, cli_implicit_flags=True)
+
+    target: CliPositionalArg[str]
+    """Name of the field to image"""
+    size: int = 1024
+    """Image size in pixels"""
+    weighting: Literal["natural", "uniform", "briggs"] = "briggs"
+    """Visibility weighting"""
+    clean: bool = True
+    """Whether to clean the image"""
+    channels: list[int] = []
+    """Channels to image"""
